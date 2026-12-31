@@ -19,6 +19,23 @@ export interface LlmConfig {
   model: string;
 }
 
+export interface LlmMessage {
+  role: string;
+  content: string;
+}
+
+interface ChatCompletionMessage {
+  content?: string;
+}
+
+interface ChatCompletionChoice {
+  message?: ChatCompletionMessage;
+}
+
+interface ChatCompletionResp {
+  choices?: ChatCompletionChoice[];
+}
+
 export class LocalLlm {
   /** 常见预设，便于用户一键填入 */
   static readonly PRESETS: string[] = [
@@ -172,6 +189,71 @@ export class LocalLlm {
         throw new Error('API Key 无效（401）');
       }
       throw new Error('HTTP ' + res.responseCode);
+    } finally {
+      req.destroy();
+    }
+  }
+
+  /**
+   * 本地大模型对话（OpenAI 兼容 POST {base}/chat/completions，设备直连、不走后端）。
+   * 2026-12-31: 之前 LocalLlm 只有配置/测连接，没有真正发过对话请求 → 对话永远走后端；
+   * 这里补上对话调用，DshChatPage 在配置齐全时优先用它。
+   */
+  static async chat(messages: LlmMessage[]): Promise<string> {
+    const c: LlmConfig = LocalLlm.config();
+    if (c.baseUrl.length === 0) {
+      throw new Error('请先填写接口地址');
+    }
+    if (c.apiKey.length === 0) {
+      throw new Error('请先填写 API Key');
+    }
+    if (c.model.length === 0) {
+      throw new Error('请先选择模型');
+    }
+    let base = c.baseUrl.trim();
+    while (base.endsWith('/')) {
+      base = base.substring(0, base.length - 1);
+    }
+    const body: Record<string, Object> = {
+      'model': c.model,
+      'messages': messages,
+      'stream': false
+    };
+    const req = http.createHttp();
+    try {
+      const res = await req.request(base + '/chat/completions', {
+        method: http.RequestMethod.POST,
+        usingProtocol: http.HttpProtocol.HTTP1_1,
+        header: {
+          'Authorization': 'Bearer ' + c.apiKey,
+          'Content-Type': 'application/json'
+        } as Record<string, string>,
+        extraData: JSON.stringify(body),
+        connectTimeout: 15000,
+        readTimeout: 120000,
+        expectDataType: http.HttpDataType.STRING
+      });
+      const txt: string = typeof res.result === 'string' ? res.result : '';
+      if (res.responseCode === 401) {
+        throw new Error('API Key 无效（401）');
+      }
+      if (res.responseCode !== 200) {
+        throw new Error('HTTP ' + res.responseCode + (txt.length > 0 ? ('：' + txt.substring(0, 160)) : ''));
+      }
+      const parsed = JSON.parse(txt) as ChatCompletionResp;
+      const choices = parsed.choices;
+      if (choices === undefined || choices === null || choices.length === 0) {
+        throw new Error('模型返回为空');
+      }
+      const msg = choices[0].message;
+      if (msg === undefined || msg === null) {
+        throw new Error('模型返回为空');
+      }
+      const content: string = msg.content === undefined || msg.content === null ? '' : msg.content;
+      if (content.length === 0) {
+        throw new Error('模型未返回内容');
+      }
+      return content;
     } finally {
       req.destroy();
     }

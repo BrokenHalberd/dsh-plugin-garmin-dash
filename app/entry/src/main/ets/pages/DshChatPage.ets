@@ -3,6 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { router } from '@kit.ArkUI';
 import { ApiClient } from '../service/ApiClient';
 import { DeviceStore } from '../service/DeviceStore';
+import { LocalLlm, LlmMessage } from '../service/LocalLlm';
 import { ChatReply } from '../model/Types';
 import { Fmt } from '../util/Format';
 /** 一条聊天消息 */
@@ -21,7 +22,7 @@ const QUICK_PROMPTS: string[] = [
  * App 内建聊天（原生界面，非 WebView）。
  *
  * 重要约束（后端硬保证，App 侧无任何入口可改）：
- *   · 工作区固定 E:\GarminData —— 会话的 cwd 在后端启动进程时钉死，创建后不可变
+ *   · 工作区固定 D:\GarminData —— 会话的 cwd 在后端启动进程时钉死，创建后不可变
  *   · 权限档固定 workspace-write —— headless profile 的 defaultPreset + 后端环境变量双保险
  * 会话是**持久会话**：每条消息只起一个短进程，但用同一个 session id 续接，
  * 因此拥有完整会话记忆，App/电脑重启后依旧连续。
@@ -90,6 +91,12 @@ struct DshChatPage {
     this.sending = true;
     this.err = '';
     this.scrollBottom();
+    // 2026-12-31: 本地大模型接通 —— 「我的」里接口地址 + API Key + 模型齐了就走设备直连，
+    // 不再调用后端 /api/chat（此前 LocalLlm 只在「我的」里保存配置，从未在对话里用上）。
+    if (LocalLlm.ready()) {
+      this.sendLocal();
+      return;
+    }
     ApiClient.postChat(text, this.sessionId)
       .then((r: ChatReply) => {
         if (r.sessionId !== undefined && r.sessionId.length > 0) {
@@ -103,6 +110,27 @@ struct DshChatPage {
       .catch((e: Object) => {
         this.sending = false;
         this.err = ApiClient.friendly(e);
+      });
+  }
+  /** 本地大模型对话：OpenAI 兼容 /chat/completions，设备直连；只带最近 20 条历史，不碰后端 */
+  private sendLocal(): void {
+    const cfg = LocalLlm.config();
+    const hist: LlmMessage[] = [];
+    hist.push({ role: 'system', content: '你是中文运动训练与健康助理，回答简洁、实用；不确定的数据不要编造。' });
+    const all = this.msgs;
+    const start = all.length > 20 ? all.length - 20 : 0;
+    for (let i = start; i < all.length; i++) {
+      const m: ChatMsg = all[i];
+      hist.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.text });
+    }
+    LocalLlm.chat(hist)
+      .then((reply: string) => {
+        this.reveal(reply, '本地模型 · ' + cfg.model);
+      })
+      .catch((e: Object) => {
+        this.sending = false;
+        const er = e as Error;
+        this.err = '本地模型：' + (er.message === undefined ? String(e) : er.message);
       });
   }
   /** 逐字回放：每 18ms 增加 14 字，结束后落成正式消息 */
@@ -142,7 +170,7 @@ struct DshChatPage {
       Column() {
         MarkdownView({ text: m.text })
         if (m.tools.length > 0) {
-          Text('调用：' + m.tools)
+          Text(m.tools.indexOf('本地模型') === 0 ? m.tools : ('调用：' + m.tools))
             .fontSize(10)
             .fontColor($r('app.color.text_hint'))
             .margin({ top: 6 })
@@ -167,9 +195,9 @@ struct DshChatPage {
   @Builder
   emptyState() {
     Column() {
-      Text('DSH 助手')
+      Text(LocalLlm.ready() ? '本地大模型' : 'DSH 助手')
         .fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-      Text('能查你的佳明数据、分析训练负荷、排课程、也能读写 E:\\GarminData 里的文件')
+      Text(LocalLlm.ready() ? '设备直连 · 不进后端（普通对话，无工具/数据读取能力）' : '能查你的佳明数据、分析训练负荷、排课程、也能读写 D:\\GarminData 里的文件')
         .fontSize(12).fontColor($r('app.color.text_tertiary'))
         .textAlign(TextAlign.Center).margin({ top: 6, bottom: 18 })
       ForEach(QUICK_PROMPTS, (q: string) => {
@@ -193,7 +221,7 @@ struct DshChatPage {
     Row() {
       Row({ space: 8 }) {
         LoadingProgress().width(16).height(16)
-        Text('DSH 正在思考…').fontSize(13).fontColor($r('app.color.text_tertiary'))
+        Text(LocalLlm.ready() ? '本地模型正在思考…' : 'DSH 正在思考…').fontSize(13).fontColor($r('app.color.text_tertiary'))
       }
       .padding({ left: 14, right: 14, top: 10, bottom: 10 })
       .backgroundColor($r('app.color.card_background_blur'))
@@ -211,8 +239,8 @@ struct DshChatPage {
           .backgroundColor($r('app.color.chip_background')).fontColor($r('app.color.text_primary'))
           .onClick(() => { router.back(); })
         Column() {
-          Text('DSH 对话').fontSize(16).fontWeight(FontWeight.Bold)
-          Text(this.sessionId.length > 0 ? '会话续接中 · 工作区 E:\\GarminData' : '新会话 · 工作区 E:\\GarminData')
+          Text(LocalLlm.ready() ? '本地大模型' : 'DSH 对话').fontSize(16).fontWeight(FontWeight.Bold)
+          Text(LocalLlm.ready() ? ('本地模型 · ' + LocalLlm.config().model + ' · 设备直连') : (this.sessionId.length > 0 ? '会话续接中 · 工作区 D:\\GarminData' : '新会话 · 工作区 D:\\GarminData'))
             .fontSize(10).fontColor($r('app.color.text_hint'))
         }
         .alignItems(HorizontalAlign.Start)
