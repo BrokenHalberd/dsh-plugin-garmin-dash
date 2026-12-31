@@ -275,9 +275,21 @@ export class GarminApi {
       const rt: string = jsonStr(obj, 'refresh_token');
       if (t.length > 0) {
         DeviceStore.setGarminToken(t);
+        // 2026-12-31: 后端还给了到期时间（expires_at / expires_in / refresh_expires_at）→ 一并写入。
+        // 此前只存 token 字符串不存 exp → ensureAccess 下次仍以为过期 → 又走失败的 refresh。
+        let newExp: number = jsonNum(obj, 'expires_at');
+        if (newExp <= 0) {
+          const expIn: number = jsonNum(obj, 'expires_in');
+          if (expIn > 0) { newExp = Date.now() + expIn * 1000; }
+        }
+        if (newExp > 0) { DeviceStore.setGarminTokenExp(newExp); }
+        GarminApi.access = t;
+        GarminApi.accessExpMs = newExp > 0 ? newExp : (Date.now() + 30 * 60 * 1000);
       }
       if (rt.length > 0) {
         DeviceStore.setGarminRefreshToken(rt);
+        const rExp: number = jsonNum(obj, 'refresh_expires_at');
+        if (rExp > 0) { DeviceStore.setGarminRefreshExp(rExp); }
       }
       return t;
     } catch (e) {
