@@ -5,6 +5,7 @@ import { StatCard, StatCardSize, CARD_GAP } from '../components/StatCard';
 import { DeviceStore, CardExtra } from '../service/DeviceStore';
 import { Summary, Trend, TrendPoint , HrvInfo , BodyBattery } from '../model/Types';
 import { Fmt } from '../util/Format';
+import { uiMaterial } from '@kit.ArkUI';
 
 /**
  * 状态卡配置。
@@ -24,6 +25,24 @@ const COLOR_CARD_BORDER: ResourceColor = $r('app.color.card_border_highlight');
 
 /** 底部选项栏 + 安全区高度：滚到底时用来避开遮挡 */
 const BOTTOM_BAR_PAD: number = 104;
+
+/**
+ * Navigation 标题栏沉浸材质（真机验证方案）：
+ * systemMaterial 只在 Navigation 标题栏 / TabBar 作用域内生效，故把「日期左右切换箭头」
+ * 搬进 Navigation 自定义标题栏并挂此材质，以获取真正的光感（流光 + 按压弹性形变），
+ * 而不再只是手绘玻璃。THIN + 半透明白着色，保证纯色标题栏背景上也可见。
+ * 设备不支持（或应用级 DISABLE）时为 null，箭头退回液态玻璃。
+ */
+const NAV_MATERIAL_SUPPORTED: boolean = uiMaterial.isImmersiveMaterialSupported()
+  && uiMaterial.getMaterialInfo().state !== uiMaterial.MaterialState.DISABLE;
+const NAV_MATERIAL: uiMaterial.ImmersiveMaterial | null = NAV_MATERIAL_SUPPORTED
+  ? new uiMaterial.ImmersiveMaterial({
+      style: uiMaterial.ImmersiveStyle.THIN,
+      materialColor: '#33FFFFFF',
+      interactive: true,
+      lightEffect: { color: undefined }
+    })
+  : null;
 
 @Component
 export struct StatusView {
@@ -109,8 +128,8 @@ export struct StatusView {
   }
 
   private load(fromPull: boolean): void {
-    if (!DeviceStore.isPaired()) {
-      this.err = '尚未配对：请到「我的」里完成配对';
+    if (!DeviceStore.hasDataAccess()) {
+      this.err = '尚未登录：请到「我的」登录佳明（或配对）';
       return;
     }
     const key = 'summary:' + this.date;
@@ -265,48 +284,93 @@ export struct StatusView {
   /** 状态卡：按引用传对象，状态变化才会刷新内部 UI */
   
 
-  /** 日期左右切换：无参构建器，状态在内部读（值参不刷新，血泪教训） */
+  /** 日期左切换：位于 Navigation 标题栏作用域，优先用真沉浸材质，兜底玻璃 */
   @Builder
   navBack() {
-    Column() {
-      SymbolGlyph($r('sys.symbol.chevron_left'))
-        .fontSize(18)
-        .fontColor([$r('app.color.text_primary')])
-        .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
+    if (NAV_MATERIAL !== null) {
+      // 材质生效时不叠加 backgroundColor/border/shadow（会与材质冲突），交给材质独占
+      Button() {
+        SymbolGlyph($r('sys.symbol.chevron_left'))
+          .fontSize(18)
+          .fontColor([$r('app.color.text_primary')])
+          .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
+      }
+      .width(46)
+      .height(38)
+      .type(ButtonType.Capsule)
+      .systemMaterial(NAV_MATERIAL)
+      .stateEffect(false)
+      .onClick(() => {
+        this.shiftDate(-1);
+      })
+    } else {
+      Column() {
+        SymbolGlyph($r('sys.symbol.chevron_left'))
+          .fontSize(18)
+          .fontColor([$r('app.color.text_primary')])
+          .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
+      }
+      .width(46)
+      .height(38)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .backgroundBlurStyle(BlurStyle.Thin)
+      .backgroundColor($r('app.color.glass_fill_subtle'))
+      .border({ width: 0.5, color: $r('app.color.glass_border_highlight') })
+      .borderRadius(19)
+      .shadow({ radius: 10, color: $r('app.color.glass_shadow'), offsetY: 4, type: ShadowType.BLUR })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+      .onClick(() => {
+        this.shiftDate(-1);
+      })
     }
-    .width(46)
-    .height(38)
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
-    .backgroundColor($r('app.color.chip_background'))
-    .borderRadius(19)
-    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
-    .onClick(() => {
-      this.shiftDate(-1);
-    })
   }
 
+  /** 日期右切换：同上，且"今天"时置灰禁用 */
   @Builder
   navForward() {
-    Column() {
-      SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(18)
-        .fontColor([this.isToday() ? $r('app.color.text_hint') : $r('app.color.text_primary')])
-        .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
-    }
-    .width(46)
-    .height(38)
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
-    .backgroundColor($r('app.color.chip_background'))
-    .borderRadius(19)
-    .opacity(this.isToday() ? 0.45 : 1)
-    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
-    .onClick(() => {
-      if (!this.isToday()) {
-        this.shiftDate(1);
+    if (NAV_MATERIAL !== null) {
+      Button() {
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(18)
+          .fontColor([this.isToday() ? $r('app.color.text_hint') : $r('app.color.text_primary')])
+          .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
       }
-    })
+      .width(46)
+      .height(38)
+      .type(ButtonType.Capsule)
+      .systemMaterial(NAV_MATERIAL)
+      .stateEffect(false)
+      .opacity(this.isToday() ? 0.45 : 1)
+      .onClick(() => {
+        if (!this.isToday()) {
+          this.shiftDate(1);
+        }
+      })
+    } else {
+      Column() {
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(18)
+          .fontColor([this.isToday() ? $r('app.color.text_hint') : $r('app.color.text_primary')])
+          .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
+      }
+      .width(46)
+      .height(38)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .backgroundBlurStyle(BlurStyle.Thin)
+      .backgroundColor($r('app.color.glass_fill_subtle'))
+      .border({ width: 0.5, color: $r('app.color.glass_border_highlight') })
+      .borderRadius(19)
+      .shadow({ radius: 10, color: $r('app.color.glass_shadow'), offsetY: 4, type: ShadowType.BLUR })
+      .opacity(this.isToday() ? 0.45 : 1)
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+      .onClick(() => {
+        if (!this.isToday()) {
+          this.shiftDate(1);
+        }
+      })
+    }
   }
 
   @Builder
@@ -387,7 +451,7 @@ export struct StatusView {
   }
 
   private loadBb(): void {
-    if (!DeviceStore.isPaired()) {
+    if (!DeviceStore.hasDataAccess()) {
       return;
     }
     const key = 'bb:today';
@@ -408,8 +472,8 @@ export struct StatusView {
 
   private loadHrv(force: boolean): void {
     this.hrvErr = '';
-    if (!DeviceStore.isPaired()) {
-      this.hrvErr = '尚未配对（请到「我的」完成配对）';
+    if (!DeviceStore.hasDataAccess()) {
+      this.hrvErr = '尚未登录（请到「我的」登录佳明）';
       return;
     }
     const key = 'hrv:today';
@@ -710,7 +774,7 @@ export struct StatusView {
 
     }
 
-    if (!DeviceStore.isPaired()) {
+    if (!DeviceStore.hasDataAccess()) {
 
       return;
 
@@ -1219,23 +1283,31 @@ export struct StatusView {
 
   }
 
+  /** Navigation 自定义标题栏：承载日期左右切换箭头（材质作用域内）与日期标题 */
+  @Builder
+  titleBar() {
+    Row({ space: 8 }) {
+      this.navBack()
+      Column() {
+        Text(this.isToday() ? '今天' : this.date).fontSize(17).fontWeight(FontWeight.Bold)
+        Text(this.date).fontSize(10).fontColor($r('app.color.text_tertiary'))
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Center)
+      this.navForward()
+    }
+    .width('100%')
+    .padding({ left: 4, right: 4 })
+  }
+
   build() {
+    // 用 Navigation 包裹整页：systemMaterial 只在 Navigation 标题栏作用域生效，
+    // 把日期切换箭头放进自定义标题栏（titleBar）才能拿到真沉浸光感；
+    // 正文（卡片列表）作为 Navigation 内容。
+    Navigation() {
     Refresh({ refreshing: $$this.refreshing }) {
       Scroll() {
         Column() {
-          Row({ space: 8 }) {
-            this.navBack()
-            Column() {
-              Text(this.isToday() ? '今天' : this.date).fontSize(17).fontWeight(FontWeight.Bold)
-              Text(this.date).fontSize(10).fontColor($r('app.color.text_tertiary'))
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Center)
-            this.navForward()
-          }
-          .width('100%')
-          .padding({ top: 10, bottom: 10 })
-
           this.formCard()
           this.hrvCard()
 
@@ -1332,6 +1404,14 @@ export struct StatusView {
     .onRefreshing(() => {
       this.load(true);
     })
+    .width('100%')
+    .height('100%')
+    }
+    .title(this.titleBar)
+    .titleMode(NavigationTitleMode.Mini)
+    .hideBackButton(true)
+    .mode(NavigationMode.Stack)
+    .backgroundColor(Color.Transparent)
     .width('100%')
     .height('100%')
   }

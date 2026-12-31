@@ -509,8 +509,8 @@ struct ActivityDetailPage {
         this.cmpErr = '缓存解析失败，正在重取';
       }
     }
-    if (!DeviceStore.isPaired()) {
-      this.cmpErr = '尚未配对';
+    if (!DeviceStore.hasDataAccess()) {
+      this.cmpErr = '尚未登录';
       return;
     }
     this.cmpLoading = true;

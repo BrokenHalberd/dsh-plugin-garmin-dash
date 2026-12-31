@@ -2,6 +2,7 @@
   "src": [
     "pages/Index",
     "pages/ActivityDetailPage",
-    "pages/DshChatPage"
+    "pages/DshChatPage",
+    "pages/GarminLoginPage"
   ]
 }

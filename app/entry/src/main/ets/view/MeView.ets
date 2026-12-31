@@ -1,4 +1,5 @@
 import { promptAction } from '@kit.ArkUI';
+import { router } from '@kit.ArkUI';
 import { uiMaterial } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
@@ -448,6 +449,21 @@ export struct MeView {
     Column() {
       Text('我的').fontSize(20).fontWeight(FontWeight.Bold)
         .width('100%').padding({ left: 4, top: 10, bottom: 10 })
+      // —— 登录佳明（App 内直登，不用配对）—— 2026-12-31 新增
+      Column() {
+        Text('登录佳明账号').fontSize(15).fontWeight(FontWeight.Medium).width('100%')
+        Text('在 App 里直接登录佳明 → 运动数据本地直连，不需要电脑配对')
+          .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 4, bottom: 10 })
+        Text(DeviceStore.getGarminRefreshToken().length > 0 ? '佳明：已登录（本地直连可用）' : '佳明：未登录')
+          .fontSize(12)
+          .fontColor(DeviceStore.getGarminRefreshToken().length > 0 ? $r('app.color.success') : $r('app.color.text_tertiary'))
+          .width('100%').margin({ bottom: 8 })
+        Button('登录佳明账号')
+          .fontSize(15).width('100%').height(44)
+          .onClick(() => { router.pushUrl({ url: 'pages/GarminLoginPage' }); })
+      }
+      .padding(14).width('100%').backgroundColor($r('app.color.card_background_blur'))
+      .border({ width: 1, color: $r('app.color.card_border_highlight') }).borderRadius(14).margin({ bottom: 12 })
       // —— 扫码配对（主入口）——
       Column() {
         Text('扫码配对').fontSize(15).fontWeight(FontWeight.Medium).width('100%')

@@ -52,7 +52,7 @@ export function garminNativeHeaders(): Record<string, string> {
 }
 
 /** 把字符串转 base64（用于 Basic 认证头） */
-function toBase64(input: string): string {
+export function toBase64(input: string): string {
   const table: string = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   let out: string = '';
   let i: number = 0;
@@ -221,6 +221,12 @@ export class GarminApi {
       error: ''
     };
     return ok;
+  }
+
+  /** 清内存里的 access_token（App 内重新登录佳明后调用，避免继续用旧 token） */
+  static resetAccessCache(): void {
+    GarminApi.access = '';
+    GarminApi.accessExpMs = 0;
   }
 
   /** 确保有一个可用的 access_token（快过期就续期；续不到再回后端要一次） */

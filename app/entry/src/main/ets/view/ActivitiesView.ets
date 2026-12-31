@@ -55,8 +55,8 @@ export struct ActivitiesView {
   }
 
   private loadFirst(fromPull: boolean): void {
-    if (!DeviceStore.isPaired()) {
-      this.err = '尚未配对：请到「我的」里完成配对';
+    if (!DeviceStore.hasDataAccess()) {
+      this.err = '尚未登录：请到「我的」登录佳明（或配对）';
       return;
     }
     const key = 'activities:0';
@@ -107,7 +107,7 @@ export struct ActivitiesView {
   }
 
   private loadMore(): void {
-    if (this.loadingMore || !this.hasMore || !DeviceStore.isPaired()) {
+    if (this.loadingMore || !this.hasMore || !DeviceStore.hasDataAccess()) {
       return;
     }
     this.loadingMore = true;
@@ -262,9 +262,16 @@ export struct ActivitiesView {
     Text(label)
       .fontSize(12)
       .fontColor(this.sortBy === value ? $r('app.color.accent_on') : $r('app.color.text_secondary'))
-      .backgroundColor(this.sortBy === value ? $r('app.color.accent') : $r('app.color.chip_background'))
+      // 光感玻璃：未选中=玻璃质感（模糊+半透明白+高光边+外影）；选中=强调色实心，保留清晰选中态
+      .backgroundBlurStyle(BlurStyle.Thin)
+      .backgroundColor(this.sortBy === value ? $r('app.color.accent') : $r('app.color.glass_fill_subtle'))
       .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      .border({
+        width: 0.5,
+        color: this.sortBy === value ? $r('app.color.accent') : $r('app.color.glass_border_highlight')
+      })
       .borderRadius(14)
+      .shadow({ radius: 10, color: $r('app.color.glass_shadow'), offsetY: 3, type: ShadowType.BLUR })
       .onClick(() => { this.sortBy = value; })
   }
 

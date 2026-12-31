@@ -382,6 +382,17 @@ export class DeviceStore {
     return DeviceStore.getDeviceKey().length > 0 && DeviceStore.getBaseUrl().length > 0;
   }
 
+  /**
+   * 有数据通道 = 已配对（走 PC 后端） 或 已在 App 内登录佳明（本地直连）—— 2026-12-31 新增。
+   * 页面加载门禁改用它：没有配对、但登录了佳明，也能直连拿数据。
+   */
+  static hasDataAccess(): boolean {
+    if (DeviceStore.isPaired()) {
+      return true;
+    }
+    return DeviceStore.getGarminToken().length > 0 || DeviceStore.getGarminRefreshToken().length > 0;
+  }
+
   // ── 离线缓存：网络失败时展示上次成功的数据，并标注时间 ──────────────
   static cachePut(key: string, json: string): void {
     const s = DeviceStore.ensure();
