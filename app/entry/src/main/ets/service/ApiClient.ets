@@ -457,6 +457,44 @@ export class ApiClient {
         const d: string = date.length > 0 ? date : localDate(new Date());
         return JSON.stringify(await GarminLocalSource.bodyBattery(d));
       }
+      if (name === 'bundle') {
+        // 首页/趋势页走聚合接口 /api/bundle；此前 tryLocal 没有 bundle 分支 →
+        // 直连模式下 bundle 返回 null，首页所有数据都拿不到（运动页走 /activities 有直连分支，所以正常）。
+        // 这里按后端 routes.mjs endpoints.bundle 的同款契约在本地拼装：
+        //   parts=home  → trend / summary / hrv / bodyBattery
+        //   parts=extra → activities / curve / hrvRange（recovery 本地无源 → 记 partial）
+        //   parts=all   → 两边都要
+        const days: number = Number(ApiClient.queryValue(path, 'days')) || 30;
+        const d0: string = ApiClient.queryValue(path, 'date');
+        const date: string = d0.length > 0 ? d0 : localDate(new Date());
+        const partsRaw: string = ApiClient.queryValue(path, 'parts') || 'home';
+        const wantHome: boolean = partsRaw === 'all' || partsRaw === 'home';
+        const wantExtra: boolean = partsRaw === 'all' || partsRaw === 'extra';
+        const partial: string[] = [];
+        const b: BundleResult = { date: date, days: days, partial: partial };
+        const jobs: Promise<void>[] = [];
+        if (wantHome) {
+          jobs.push(GarminLocalSource.trend(days)
+            .then((v: Trend) => { b.trend = v; }).catch(() => { partial.push('trend'); }));
+          jobs.push(GarminLocalSource.summary(date)
+            .then((v: Summary) => { b.summary = v; }).catch(() => { partial.push('summary'); }));
+          jobs.push(GarminLocalSource.hrv(date)
+            .then((v: HrvInfo) => { b.hrv = v; }).catch(() => { partial.push('hrv'); }));
+          jobs.push(GarminLocalSource.bodyBattery(date)
+            .then((v: BodyBattery) => { b.bodyBattery = v; }).catch(() => { partial.push('bodyBattery'); }));
+        }
+        if (wantExtra) {
+          jobs.push(GarminLocalSource.activitiesDays(days)
+            .then((v: Activity[]) => { b.activities = v; }).catch(() => { partial.push('activities'); }));
+          jobs.push(GarminLocalSource.curve(days)
+            .then((v: CurveData) => { b.curve = v; }).catch(() => { partial.push('curve'); }));
+          jobs.push(GarminLocalSource.hrvRange(14)
+            .then((v: HrvRange) => { b.hrvRange = v; }).catch(() => { partial.push('hrvRange'); }));
+          partial.push('recovery');
+        }
+        await Promise.all(jobs);
+        return JSON.stringify(b);
+      }
       return null;
     } catch (e) {
       return null;
