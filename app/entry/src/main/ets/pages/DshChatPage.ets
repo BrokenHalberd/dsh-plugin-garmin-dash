@@ -4,6 +4,8 @@ import { router } from '@kit.ArkUI';
 import { ApiClient } from '../service/ApiClient';
 import { DeviceStore } from '../service/DeviceStore';
 import { LocalLlm, LlmMessage } from '../service/LocalLlm';
+import { localDate } from '../service/GarminLocalSource';
+import { fileIo } from '@kit.CoreFileKit';
 import { ChatReply } from '../model/Types';
 import { Fmt } from '../util/Format';
 /** 一条聊天消息 */
@@ -38,12 +40,79 @@ struct DshChatPage {
   @State err: string = '';
   @State sessionId: string = '';
   @State dark: boolean = false;
+  /** 本地直连模型的工作区（应用缓存 filesDir/llm-workspace） */
+  @State localDir: string = '';
   // 全屏布局下由 EntryAbility 写入的安全区高度（避免按钮被状态栏/手势条压住）
   @StorageProp('topRectHeight') topInset: number = 0;
   @StorageProp('bottomRectHeight') bottomInset: number = 0;
   aboutToAppear(): void {
     this.sessionId = DeviceStore.getChatSession();
+    this.localDir = this.localWorkspace();
     this.restoreLog();
+  }
+
+  /** 本地直连模型的“工作区”：放应用缓存路径，快照落盘处（不是 PC 的 D:\GarminData） */
+  private localWorkspace(): string {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      return ctx.filesDir + '/llm-workspace';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  /** 把本地模型数据快照写进工作区（失败不影响对话） */
+  private writeLocalWorkspace(text: string): void {
+    if (this.localDir.length === 0 || text.length === 0) {
+      return;
+    }
+    try {
+      try {
+        fileIo.mkdirSync(this.localDir);
+      } catch (e0) {
+      }
+      const f = fileIo.openSync(this.localDir + '/snapshot.txt',
+        fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+      fileIo.writeSync(f.fd, text);
+      fileIo.closeSync(f);
+    } catch (e) {
+    }
+  }
+
+  /**
+   * 2026-12-31: 本地直连模型也要能拿运动数据 —— 从（直连）数据源取今天 summary / HRV / bodyBattery /
+   * 近 14 天趋势 / 近 30 天活动，写成工作区快照（filesDir/llm-workspace/snapshot.txt）并塞进 system 上下文。
+   * 之前本地模型只有聊天历史 → 回答“并没有运动数据”。某项取数失败就跳过该项。
+   */
+  private async buildLocalContext(): Promise<string> {
+    const d: string = localDate(new Date());
+    let txt: string = '日期 ' + d;
+    try {
+      txt += '\n[summary] ' + JSON.stringify(await ApiClient.getSummary(d));
+    } catch (e1) {
+    }
+    try {
+      txt += '\n[hrv] ' + JSON.stringify(await ApiClient.getHrv(d));
+    } catch (e2) {
+    }
+    try {
+      txt += '\n[bodyBattery] ' + JSON.stringify(await ApiClient.getBodyBattery(d));
+    } catch (e3) {
+    }
+    try {
+      const tr = await ApiClient.getTrend(30);
+      const pts = tr.points;
+      const from = pts.length > 14 ? pts.length - 14 : 0;
+      txt += '\n[trend recent 14d (ctl/atl/tsb)] ' + JSON.stringify(pts.slice(from));
+    } catch (e4) {
+    }
+    try {
+      const acts = await ApiClient.getActivitiesDays(30);
+      txt += '\n[activities last 30d] ' + JSON.stringify(acts.slice(0, 8));
+    } catch (e5) {
+    }
+    this.writeLocalWorkspace(txt);
+    return txt;
   }
 
   /** 恢复上次的对话（界面历史；模型侧记忆由 sessionId 保证） */
@@ -112,18 +181,25 @@ struct DshChatPage {
         this.err = ApiClient.friendly(e);
       });
   }
-  /** 本地大模型对话：OpenAI 兼容 /chat/completions，设备直连；只带最近 20 条历史，不碰后端 */
+  /** 本地大模型对话：OpenAI 兼容 /chat/completions，设备直连；带最近 20 条历史 + 工作区数据快照，不碰后端 */
   private sendLocal(): void {
     const cfg = LocalLlm.config();
-    const hist: LlmMessage[] = [];
-    hist.push({ role: 'system', content: '你是中文运动训练与健康助理，回答简洁、实用；不确定的数据不要编造。' });
     const all = this.msgs;
     const start = all.length > 20 ? all.length - 20 : 0;
-    for (let i = start; i < all.length; i++) {
-      const m: ChatMsg = all[i];
-      hist.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.text });
-    }
-    LocalLlm.chat(hist)
+    this.buildLocalContext()
+      .then((ctx: string) => {
+        const hist: LlmMessage[] = [];
+        hist.push({
+          role: 'system',
+          content: '你是中文运动训练与健康助理，回答简洁、实用；只依据下面给出的数据回答，不确定的数据不要编造。\n\n'
+            + '【用户运动健康数据快照 · App 直连佳明获取 · 工作区 ' + this.localDir + '】\n' + ctx
+        });
+        for (let i = start; i < all.length; i++) {
+          const m: ChatMsg = all[i];
+          hist.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.text });
+        }
+        return LocalLlm.chat(hist);
+      })
       .then((reply: string) => {
         this.reveal(reply, '本地模型 · ' + cfg.model);
       })
@@ -197,7 +273,7 @@ struct DshChatPage {
     Column() {
       Text(LocalLlm.ready() ? '本地大模型' : 'DSH 助手')
         .fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-      Text(LocalLlm.ready() ? '设备直连 · 不进后端（普通对话，无工具/数据读取能力）' : '能查你的佳明数据、分析训练负荷、排课程、也能读写 D:\\GarminData 里的文件')
+      Text(LocalLlm.ready() ? '设备直连 · 已带运动数据快照（工作区=应用缓存 llm-workspace）' : '能查你的佳明数据、分析训练负荷、排课程、也能读写 D:\\GarminData 里的文件')
         .fontSize(12).fontColor($r('app.color.text_tertiary'))
         .textAlign(TextAlign.Center).margin({ top: 6, bottom: 18 })
       ForEach(QUICK_PROMPTS, (q: string) => {
@@ -240,8 +316,9 @@ struct DshChatPage {
           .onClick(() => { router.back(); })
         Column() {
           Text(LocalLlm.ready() ? '本地大模型' : 'DSH 对话').fontSize(16).fontWeight(FontWeight.Bold)
-          Text(LocalLlm.ready() ? ('本地模型 · ' + LocalLlm.config().model + ' · 设备直连') : (this.sessionId.length > 0 ? '会话续接中 · 工作区 D:\\GarminData' : '新会话 · 工作区 D:\\GarminData'))
+          Text(LocalLlm.ready() ? ('本地模型 · ' + LocalLlm.config().model + ' · 工作区 ' + this.localDir) : (this.sessionId.length > 0 ? '会话续接中 · 工作区 D:\\GarminData' : '新会话 · 工作区 D:\\GarminData'))
             .fontSize(10).fontColor($r('app.color.text_hint'))
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .alignItems(HorizontalAlign.Start)
         .margin({ left: 12 })
