@@ -171,8 +171,14 @@ export class ApiClient {
   /** 活动列表（按天窗口：近 N 天全部，不按条数截断） */
   static async getActivitiesDays(days: number): Promise<Activity[]> {
     const txt = await ApiClient.authedGet('/garmin-dash/api/activities?days=' + days);
-    const obj = JSON.parse(txt) as ActivitiesWindow;
-    return obj.activities;
+    // 2026-12-31 修：后端返回 {days,from,count,scanned,activities} 包装；
+    // 直连 tryLocal 返回纯 Activity[] → 之前 obj.activities 是 undefined → list.length 抛 TypeError → 活动页停在旧缓存。
+    // 两种形态都接受（直连走数组，后端走包装）。
+    const parsed = JSON.parse(txt) as Object;
+    if (Array.isArray(parsed)) {
+      return parsed as Activity[];
+    }
+    return (parsed as ActivitiesWindow).activities;
   }
 
   /** 身体电量（当日最高/最低）：后端走直连端点，summary 里那个字段恒为 null */
@@ -322,12 +328,17 @@ export class ApiClient {
     }
     const nowMs = Date.now();
     if (ApiClient.directActive(nowMs)) {
-      // 先读直连落盘缓存（运动数据秒开），再走本地直连
-      const diskFast = await ApiClient.diskRead(path);
-      if (diskFast !== '') {
-        ApiClient.getCache.set(path, diskFast);
-        ApiClient.getCacheAt.set(path, nowMs);
-        return diskFast;
+      // 2026-12-31 修：列表接口不能用 7 天磁盘缓存“秒开”→ 会一直返回旧列表（今天新增的运动看不到）。
+      // 列表（activities）一律先直连 Garmin 取最新；磁盘缓存只给详情/轨迹秒开，列表仅在直连失败时兜底。
+      const listLike: boolean = path.indexOf('/garmin-dash/api/activities') >= 0;
+      if (!listLike) {
+        // 先读直连落盘缓存（运动数据秒开），再走本地直连
+        const diskFast = await ApiClient.diskRead(path);
+        if (diskFast !== '') {
+          ApiClient.getCache.set(path, diskFast);
+          ApiClient.getCacheAt.set(path, nowMs);
+          return diskFast;
+        }
       }
       const localFast = await ApiClient.tryLocal(path);
       if (localFast !== null) {
@@ -335,6 +346,15 @@ export class ApiClient {
         ApiClient.getCacheAt.set(path, nowMs);
         ApiClient.diskWriteLater(path, localFast);
         return localFast;
+      }
+      if (listLike) {
+        // 直连失败才用旧磁盘列表兜底（至少比空列表强）
+        const diskFallback = await ApiClient.diskRead(path);
+        if (diskFallback !== '') {
+          ApiClient.getCache.set(path, diskFallback);
+          ApiClient.getCacheAt.set(path, nowMs);
+          return diskFallback;
+        }
       }
       // 本地源不覆盖该接口（如 route/dsh-link）→ 仍走网络
       ApiClient.clearDirect();
