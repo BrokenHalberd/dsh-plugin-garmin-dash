@@ -224,21 +224,26 @@ struct Index {
   /** 圆形主按钮（ClashBox 启动键形态）→ DSH 对话触发键 */
   @Builder
   dshButton() {
-    Column() {
+    // DSH 圆键（真机结论，勿再尝试 systemMaterial）：
+    // HarmonyOS 7 的沉浸材质仅作用于 Navigation 标题栏 / TabBar 作用域，悬浮在页面内容上的
+    // 独立 Button 无法激活 systemMaterial——真机实测挂材质后要么露出 Button 默认强调色蓝底、
+    // 要么全透明，材质均不渲染（旧 Dock 还打过 `Material inactive: out of scope` 日志）。
+    // 故此处用高质量液态玻璃（模糊底 + 半透明白填充 + 高光边 + 柔和外影）呈现观感，
+    // 按压反馈用 clickEffect。若未来框架放开作用域限制，可再切回 systemMaterial。
+    Button() {
       SymbolGlyph($r('sys.symbol.ellipsis_message_fill'))
         .fontSize(25)
         .fontColor([$r('app.color.accent')])
     }
     .width(60)
     .height(60)
-    .borderRadius(30)
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
-    // 液态玻璃：模糊底 + 半透明填充 + 1px 高光边 + 柔和外影（不是实色填充）
+    .type(ButtonType.Circle)
     .backgroundBlurStyle(BlurStyle.Thin)
     .backgroundColor($r('app.color.glass_fill_subtle'))
     .border({ width: 0.5, color: $r('app.color.glass_border_highlight') })
     .shadow({ radius: 18, color: $r('app.color.glass_shadow'), offsetY: 8, type: ShadowType.BLUR })
+    // 关掉 Button 默认按压态，避免与 clickEffect 叠加
+    .stateEffect(false)
     .clickEffect({ level: ClickEffectLevel.MIDDLE, scale: 0.92 })
     .onClick(() => {
       router.pushUrl({ url: 'pages/DshChatPage' });

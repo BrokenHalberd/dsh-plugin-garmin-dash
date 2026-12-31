@@ -1,17 +1,19 @@
 {
   "app": {
+    // 2026-12-27：登录华为账号后在 DevEco 里做的自动签名（材料在 BrokenHalberd\.ohos\config）。
+    // 之前迁移后签名材料缺失，曾临时清空 signingConfig 走 unsigned；现在接回签名配置。
     "signingConfigs": [
       {
         "name": "default",
         "type": "HarmonyOS",
         "material": {
-          "certpath": "C:\\Users\\12623\\.ohos\\config\\default_app_Qrdo0PaIlPvrFA-N8vnbrF3DqYVxIisfypQEb4yYcZY=.cer",
+          "certpath": "C:\\Users\\BrokenHalberd\\.ohos\\config\\default_app_9foJf8hDoNKw6B4LTCLVuBWmbcz1VwiSsjGV8GKaQ2k=.cer",
           "keyAlias": "debugKey",
-          "keyPassword": "0000001B4329DEDA1980A4999EACEFA5A7F62719BBDA16198A9F6B220CDB95A9EDB3C029764E3B3D35799F",
-          "profile": "C:\\Users\\12623\\.ohos\\config\\default_app_Qrdo0PaIlPvrFA-N8vnbrF3DqYVxIisfypQEb4yYcZY=.p7b",
+          "keyPassword": "0000001B42A64F2B79ADEDD729A9B357F232474773BD71E3C59020EDE0002538001F9C3521F749102E7B55",
+          "profile": "C:\\Users\\BrokenHalberd\\.ohos\\config\\default_app_9foJf8hDoNKw6B4LTCLVuBWmbcz1VwiSsjGV8GKaQ2k=.p7b",
           "signAlg": "SHA256withECDSA",
-          "storeFile": "C:\\Users\\12623\\.ohos\\config\\default_app_Qrdo0PaIlPvrFA-N8vnbrF3DqYVxIisfypQEb4yYcZY=.p12",
-          "storePassword": "0000001B56BFFE3AA91FB80B7A00E2B1C552629AA6303303F7475AD288A3EF953DA5E974BC7659C0EBDB20"
+          "storeFile": "C:\\Users\\BrokenHalberd\\.ohos\\config\\default_app_9foJf8hDoNKw6B4LTCLVuBWmbcz1VwiSsjGV8GKaQ2k=.p12",
+          "storePassword": "0000001BE26D9CFB58037EC54119F8E3A35D0C0BE35B13716A9E58CF61DD75E03D92070306D7DD9BF05BA7"
         }
       }
     ],
@@ -20,7 +22,8 @@
         "name": "default",
         "compatibleSdkVersion": "26.0.0",
         "targetSdkVersion": "26.0.0",
-        "runtimeOS": "HarmonyOS"
+        "runtimeOS": "HarmonyOS",
+        "signingConfig": "default"
       }
     ],
     "buildModeSet": [

@@ -16,6 +16,18 @@
  *     不再自写 onClick / changeIndex；
  *   · 高亮刷新沿用 @Consume('currentTab') 跨组件传递——@Builder 渲染缓存
  *     会导致「点击能切页、高亮不跟随」（旧方案踩坑），独立组件 + @Consume 可靠。
+ *
+ * ── 胶囊宽度（真机调试结论，勿回退）──────────────────────────────────────
+ * TabBar 给每个页签一个等宽槽位（真机实测约 94vp），但自定义 tabBar 内容
+ * 默认按内容收缩：只写 Flex 时胶囊宽度 = 图标/文字宽度（真机实测仅 74px 的
+ * 窄竖条），高亮完全不像胶囊。旧 FloatBar 靠 .layoutWeight(1) 撑满，重写成
+ * TabItem 时丢失了宽度约束。修复方式：
+ *   外层 Column width('100%') 占满槽位 + padding 留胶囊间隙，
+ *   内层 Flex width('100%') 横向铺满成真正的胶囊。
+ * 高度同理受槽位约束（真机实测槽位高约 56vp）：胶囊 52vp + 上下 padding 6vp
+ * = 58vp 会超槽位，底部 padding 被压缩成 0、胶囊贴底导致下缘圆角被裁。
+ * 修复：胶囊降到 50vp + 上下各 2vp = 54vp < 56vp，并加 justifyContent Center
+ * 垂直居中 —— 上下各留 ~1vp，胶囊完全落在槽位内、圆角不被裁剪。
  */
 import { LengthMetrics } from '@kit.ArkUI';
 
@@ -33,31 +45,44 @@ export struct TabItem {
   @Consume('currentTab') currentTab: number;
 
   build() {
-    Flex({
-      direction: FlexDirection.Column,
-      justifyContent: FlexAlign.Center,
-      alignItems: ItemAlign.Center,
-      space: { main: LengthMetrics.vp(3) }
-    }) {
-      SymbolGlyph(this.itemDef.icon)
-        .fontSize(21)
-        .fontColor([this.currentTab === this.itemDef.idx ? $r('app.color.accent') : $r('app.color.text_tertiary')])
-        .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
-        .scale({ x: this.currentTab === this.itemDef.idx ? 1.12 : 1, y: this.currentTab === this.itemDef.idx ? 1.12 : 1 })
-        .translate({ y: this.currentTab === this.itemDef.idx ? -1 : 0 })
-        .animation({ duration: 320, curve: Curve.Friction })
+    // 外层 Column：占满系统页签槽位；padding 即胶囊与槽位边缘的间隙
+    Column() {
+      Flex({
+        direction: FlexDirection.Column,
+        justifyContent: FlexAlign.Center,
+        alignItems: ItemAlign.Center,
+        space: { main: LengthMetrics.vp(3) }
+      }) {
+        SymbolGlyph(this.itemDef.icon)
+          .fontSize(21)
+          .fontColor([this.currentTab === this.itemDef.idx ? $r('app.color.accent') : $r('app.color.text_tertiary')])
+          .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
+          .scale({ x: this.currentTab === this.itemDef.idx ? 1.12 : 1, y: this.currentTab === this.itemDef.idx ? 1.12 : 1 })
+          .translate({ y: this.currentTab === this.itemDef.idx ? -1 : 0 })
+          .animation({ duration: 320, curve: Curve.Friction })
 
-      Text(this.itemDef.title)
-        .fontSize(10)
-        .fontColor(this.currentTab === this.itemDef.idx ? $r('app.color.accent') : $r('app.color.text_tertiary'))
-        .fontWeight(this.currentTab === this.itemDef.idx ? FontWeight.Medium : FontWeight.Normal)
+        Text(this.itemDef.title)
+          .fontSize(10)
+          .fontColor(this.currentTab === this.itemDef.idx ? $r('app.color.accent') : $r('app.color.text_tertiary'))
+          .fontWeight(this.currentTab === this.itemDef.idx ? FontWeight.Medium : FontWeight.Normal)
+      }
+      // width('100%') 是本修复的关键：撑满外层减 padding 后的宽度，
+      // 胶囊才能横向铺满槽位（缺省按内容收缩成窄竖条）
+      .width('100%')
+      // 高度 44vp：槽位实测 ≈52vp，44vp 胶囊 + 上下各 2vp padding = 48vp ≤ 52vp，留约 4vp 余量。
+      // 之前设 50vp + 6vp padding = 54vp 溢出槽位，底部 padding 被吃光、胶囊贴底→下缘圆角被裁
+      // （真机实测该版本 Flex 底部与槽位底边完全齐平，见文件头注释）。
+      .height(44)
+      .borderRadius(100)
+      // 选中高亮胶囊：半透明白叠在系统材质背板上形成内嵌胶囊；未选中透明。
+      // 纯视觉属性，不影响点击/切换（切换由 Tabs 原生 tabBar 点击处理）。
+      .backgroundColor(this.currentTab === this.itemDef.idx ? '#2EFFFFFF' : Color.Transparent)
+      .animation({ duration: 320, curve: Curve.Friction })
     }
-    .height(52)
-    .margin({ left: 4, right: 4, top: 6, bottom: 6 })
-    .borderRadius(100)
-    // 选中高亮胶囊：半透明白叠在系统材质背板上形成内嵌胶囊；未选中透明。
-    // 纯视觉属性，不影响点击/切换（切换由 Tabs 原生 tabBar 点击处理）。
-    .backgroundColor(this.currentTab === this.itemDef.idx ? '#2EFFFFFF' : Color.Transparent)
-    .animation({ duration: 320, curve: Curve.Friction })
+    .width('100%')
+    // justifyContent Center：44+4=48vp 内容垂直居中在 ≈52vp 槽位内，上下各留约 2vp，
+    // 胶囊完全浮在槽位里、底边留有间隙 → 下缘圆角不被裁剪。padding 是胶囊与槽位的水平间隙。
+    .justifyContent(FlexAlign.Center)
+    .padding({ left: 4, right: 4, top: 2, bottom: 2 })
   }
 }
